@@ -281,6 +281,16 @@ const Jelly =
         }
     },
 
+    // 다시 보이게 되면 끊긴 횟수를 잊고 처음부터 연다.
+    wake()
+    {
+        if (this.lost)
+        {
+            this.lost = 0;
+            this.gl = this.gl || undefined;
+        }
+    },
+
     // 많이 굽은 곳에 점을 더 모아 끝이 각져 보이지 않게 하고, 점마다 안쪽 방향을 붙인다.
     trace(flat)
     {
@@ -1173,6 +1183,7 @@ const NAMES =
 };
 const FEEL = { bounce: 15, stretch: 8 }; // 놓은 뒤 튕기는 정도와 끌 때 늘어나는 정도(0 ~ 100). 일부러 약하게 둔다.
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches, live = [];
+let rest = 0;
 
 // 둘레의 글자색을 젤리에 맞게 맑게 바꾼다. 초록은 형광색처럼 튀므로 조금 낮추고, 무채색은 밝기만 살짝 올린다.
 function tint(host)
@@ -1190,7 +1201,7 @@ function add(script)
     box.style.cssText = `width:${size}px;height:${size}px;flex:none;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none`;
     script.before(box);
     const g = new Glass(box, pick('body', 'comma'), { skin: 'jelly', color: tint(box), eye: 'oval', wear: pick('wear', 'none'), glasses: pick('glasses', 'none') });
-    Object.assign(g, { calm, feel: calm ? { ...FEEL, bounce: 0 } : FEEL, shown: true, home: { left: [-.5, .06], right: [.5, .06] }[q.get('look')] || null });
+    Object.assign(g, { calm, feel: calm ? { ...FEEL, bounce: 0 } : FEEL, shown: false, home: { left: [-.5, .06], right: [.5, .06] }[q.get('look')] || null });
     g.aim = g.home;
     let from = null, far = 0;
     box.onpointerdown = (e) =>
@@ -1222,12 +1233,21 @@ function add(script)
             }
         }
     };
-    g.draw();
     live.push(g);
-    new IntersectionObserver(([e]) =>
+    // 브라우저가 한꺼번에 열어 두는 그래픽 장치는 열 개 남짓이다. 보일 때만 열고, 모두 안 보이면 바로 내놓는다.
+    new IntersectionObserver((list) =>
     {
-        g.shown = e.isIntersecting;
-    }, { rootMargin: '60px' }).observe(box);
+        g.shown = list.at(-1).isIntersecting;
+        clearTimeout(rest);
+        if (live.some((one) => one.shown))
+        {
+            Jelly.wake();
+        }
+        else
+        {
+            rest = setTimeout(() => Jelly.close(), 500);
+        }
+    }).observe(box);
 }
 
 const scan = () => document.querySelectorAll('script[src*="character.js"]:not([data-drawn])').forEach(add);
@@ -1241,16 +1261,11 @@ addEventListener('pointermove', (e) => live.forEach((g) =>
 document.documentElement.addEventListener('pointerleave', () => live.forEach((g) => { g.aim = g.home; }));
 
 // 한 번에 오래 건너뛰면 스프링이 튀므로 1/120초로 나눠 계산한다.
-let last = 0, away = 0, tick = 0;
+let last = 0, tick = 0;
 requestAnimationFrame(function loop(now)
 {
     const dt = Math.min(.05, (now - last) / 1000), on = live.filter((g) => g.shown);
     last = now;
-    away = on.length ? 0 : away + dt;
-    if (away > 2)
-    {
-        Jelly.close();
-    }
     if (tick++ % 60 === 0)
     {
         on.forEach((g) => { g.look.color = tint(g.host); }); // 밝은 화면과 어두운 화면이 바뀌면 따라간다
